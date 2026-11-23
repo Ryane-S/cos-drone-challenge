@@ -23,3 +23,6 @@ sam3_token
 
 # Model checkpoints folder
 checkpoints/
+
+# Logs folder
+logs/
