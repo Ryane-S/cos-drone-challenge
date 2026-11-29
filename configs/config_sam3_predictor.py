@@ -22,7 +22,7 @@ class SettingConfigSam3(setting_config_cityscapes):
     ]
     confidence = 0.05
     max_predictions = 5
-    limit = 10
+    limit = None
 
     metrics = ['iou', 'dice', 'precision', 'recall', 'map']
 
