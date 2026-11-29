@@ -13,7 +13,7 @@ wheels/
 # Data folders
 data/
 predictions_laser/
-output/
+output*/
 
 # Token's file
 sam3_token

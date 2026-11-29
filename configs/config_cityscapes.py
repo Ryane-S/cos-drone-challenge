@@ -10,7 +10,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 class setting_config_cityscapes:
     # Emplacements des datasets
-    data_path = 'data/cityscapes/samples'
+    data_path = 'data/cityscapes'
     data_path_synthetic = Path('data/cityscapes/laser')
 
     # Paramètres du dataset

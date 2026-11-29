@@ -18,7 +18,7 @@ from PIL import Image
 import matplotlib.pyplot as plt
 
 from transformers import Sam3Model, Sam3Processor
-from dataset_loaders.load_cityscapes_dataset import build_dataloader
+from dataset_loaders.load_cityscapes_dataset import build_eval_dataloader
 
 
 class Sam3LaserDetector:
@@ -179,7 +179,7 @@ def save_mask(result, output_path):
     plt.show()
     plt.close(fig)
 
-def main(prompts=[], nb_images=None):
+def main():
     config = SettingConfigSam3()
 
     DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -188,24 +188,21 @@ def main(prompts=[], nb_images=None):
     with open(config.token_file, "r") as file:
         token = file.read().strip()
 
-    # --- Dataloader complet ---
-    # loader = build_dataloader(
-    #     data_path=config.data_path,
-    #     split=config.split,
-    #     batch_size=config.batch_size,
-    #     num_workers=config.num_workers,
-    #     img_size=(config.input_size_h, config.input_size_w),
-    #     drop_last=False,
-    # )
-
-    # --- Initialisation UNIQUE du détecteur ---
-    print("Chargement de SAM3 en mémoire...")
-    detector = Sam3LaserDetector(
-        config,
-        device=DEVICE,
-        token=token
+    # --- Dataloader d'évaluation complet ---
+    loader = build_eval_dataloader(
+        data_path=config.data_path,
+        split=config.split,
+        img_size=(config.input_size_h, config.input_size_w),
+        original_mask_encoding=config.original_mask_encoding,
+        limit=config.limit,
+        batch_size=config.batch_size,
+        num_workers=config.num_workers,
     )
-    evaluate(config, detector)
+
+    print("Chargement de SAM3 en mémoire...")
+    detector = Sam3LaserDetector(config, device=DEVICE, token=token)
+
+    evaluate(config, detector, loader)
 
 if __name__ == "__main__":
     main()
