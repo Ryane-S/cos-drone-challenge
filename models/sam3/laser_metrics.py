@@ -341,6 +341,30 @@ class LaserMetrics:
 
         return values, merged
 
+    # Sauvegarde de l'état de la mAP
+    def save_map_state(self, path):
+        """Sauvegarde l'état accumulé de torchmetrics sur le disque."""
+        if not self.use_map:
+            return
+        states = {str(k): v.state_dict() for k, v in self.map_groups.items()}
+        torch.save(states, path)
+
+    # Rechargement de l'état de la mAP
+    def load_map_state(self, path):
+        """Recharge l'état accumulé de torchmetrics depuis le disque."""
+        if not self.use_map or not path.exists():
+            return
+        
+        from torchmetrics.detection.mean_ap import MeanAveragePrecision
+        states = torch.load(path, map_location="cpu", weights_only=False)
+        
+        for key_str, state in states.items():
+            key = eval(key_str) 
+            
+            metric = MeanAveragePrecision(iou_type="segm", backend="pycocotools")
+            metric.load_state_dict(state)
+            self.map_groups[key] = metric
+
     def _update_map(self, masks, scores, target, prompt, supports):
         """Accumule les instances pour le prompt et chaque classe support."""
         from torchmetrics.detection.mean_ap import MeanAveragePrecision

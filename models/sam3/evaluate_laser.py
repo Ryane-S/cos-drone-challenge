@@ -168,15 +168,53 @@ def evaluate(config, detector, loader):
     output.mkdir(parents=True, exist_ok=True)
 
     total = len(loader.dataset)
+    
+    # Logique de reprise
+    images_meta_path = output / "images_metadata.csv"
+    per_image_path = output / "per_image.csv"
+    instances_path = output / "per_instance.csv"
+    map_state_path = output / "map_state.pt"
+
+    done_samples = set()
+    
+    if per_image_path.exists():
+        print(f"[Reprise] Lecture des résultats existants dans {per_image_path}...")
+        df_pred = pd.read_csv(per_image_path)
+        if not df_pred.empty:
+            done_samples = set(df_pred["sample_id"].unique())
+            prediction_rows = df_pred.to_dict("records")
+            
+            image_rows = pd.read_csv(images_meta_path).to_dict("records") if images_meta_path.exists() else []
+            instance_rows = pd.read_csv(instances_path).to_dict("records") if instances_path.exists() else []
+            
+            print(f"[Reprise] {len(done_samples)} images déjà traitées seront ignorées.")
+        else:
+            prediction_rows = []
+            image_rows = []
+            instance_rows = []
+    else:
+        prediction_rows = []
+        image_rows = []
+        instance_rows = []
+
     metrics = LaserMetrics(config.metrics)
-    image_rows = []
-    prediction_rows = []
-    instance_rows = []
+    
+    # Restauration de l'état interne de la mAP
+    if map_state_path.exists():
+        print(f"[Reprise] Restauration de l'état de la mAP depuis {map_state_path}...")
+        metrics.load_map_state(map_state_path)
+
     index = 0
 
     for batch in loader:
         for image, target, info in batch:
             index += 1
+            sample_id = info["sample_id"]
+
+            if sample_id in done_samples:
+                if index % 10 == 0:
+                    print(f"[{index}/{total}] {sample_id} déjà traité, skip.")
+                continue
 
             # Le chemin sert uniquement à la figure, pas à images.csv.
             image_path = Path(info.pop("image_path"))
@@ -251,11 +289,19 @@ def evaluate(config, detector, loader):
             write_csv(pd.DataFrame(image_rows), output / "images_metadata.csv")
             write_csv(pd.DataFrame(prediction_rows), output / "per_image.csv")
             write_csv(pd.DataFrame(instance_rows, columns=INSTANCE_COLUMNS), output / "per_instance.csv")
+            
+            # Sauvegarde de l'état de la mAP
+            metrics.save_map_state(map_state_path)
 
     predictions = pd.DataFrame(prediction_rows)
     tables = metrics.tables(predictions)
 
     for name, table in tables.items():
         write_csv(table, output / f"{name}.csv")
+
+    # Nettoyage du fichier temporaire
+    if map_state_path.exists():
+        map_state_path.unlink()
+        print("Fichier d'état de la mAP nettoyé.")
 
     return predictions
