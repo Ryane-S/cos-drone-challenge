@@ -1,6 +1,9 @@
 """Script qui génère un json contenant les occurences des différentes classes fusionnées dans le dataset Cityscapes original."""
 import json
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
 
 import numpy as np
 from PIL import Image

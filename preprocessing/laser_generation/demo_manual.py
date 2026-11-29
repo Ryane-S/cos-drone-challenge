@@ -1,6 +1,11 @@
 """Aperçu manuel : python demo_manual.py mon_image.jpg"""
+from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent.parent))
+
 import matplotlib.pyplot as plt
-from dataset_loaders.synthetic_laser import LaserParams, load_image, render_laser
+from preprocessing.laser_generation.synthetic_laser import LaserParams, load_image, render_laser
 
 # Tous les paramètres sont accessibles ici. None centre la marque.
 PARAMS = LaserParams(
@@ -33,9 +38,8 @@ PARAMS = LaserParams(
     seed=42,
 )
 
-
 def main():
-    image = load_image("sample.png")
+    image = load_image("preprocessing/laser_generation/sample.png")
     result = render_laser(image, PARAMS)
     fig, axes = plt.subplots(1, 2, figsize=(13, 6), constrained_layout=True)
     for ax, frame, title in zip(axes, (image, result), ('Original', 'Laser synthétique')):

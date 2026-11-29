@@ -1,12 +1,16 @@
 """
 Configuration du projet pour le dataset Cityscapes. (Inspiré de : https://github.com/JCruan519/VM-UNet/blob/main/configs/config_setting.py)
 """
+
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 
 class setting_config_cityscapes:
     # Emplacements des datasets
-    data_path = 'data/cityscapes'
+    data_path = 'data/cityscapes/samples'
     data_path_synthetic = Path('data/cityscapes/laser')
 
     # Paramètres du dataset

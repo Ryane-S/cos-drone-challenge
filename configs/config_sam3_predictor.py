@@ -1,7 +1,11 @@
 """
-Config du prédicteur sam3
+Config du prédicteur sam3.
 """
+
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from configs.config_cityscapes import setting_config_cityscapes
 

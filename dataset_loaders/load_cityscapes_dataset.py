@@ -4,6 +4,9 @@ Loader du dataset Cityscapes. (Inspiré de : https://github.com/JCruan519/VM-UNe
 
 from pathlib import Path
 import random
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cv2
 import numpy as np
