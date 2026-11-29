@@ -104,6 +104,142 @@ def prediction_masks(result, shape):
     return masks.bool().contiguous()
 
 
+INSTANCE_COLUMNS = [
+    "sample_id", "prompt", "support_classes", "rank", "score",
+    "area_px", "box_x1", "box_y1", "box_x2", "box_y2",
+    "centroid_x", "centroid_y",
+    "gt_pixels", "gt_centroid_x", "gt_centroid_y",
+    "centroid_distance_px", "centroid_distance_norm",
+    "tp", "fp", "fn",
+    *PIXEL_METRICS,
+]
+
+
+def centroid(mask):
+    """Centre de gravité (x, y) d'un masque booléen, en pixels.
+
+    x est l'indice de colonne et y l'indice de ligne.
+    Retourne (NaN, NaN) si le masque est vide.
+    """
+    ys, xs = np.nonzero(mask)
+    if len(xs) == 0:
+        return float("nan"), float("nan")
+    return float(xs.mean()), float(ys.mean())
+
+
+def instance_records(result, target, sample_id, prompt, supports):
+    """Une ligne par instance prédite, comparée seule à la vérité terrain.
+
+    Le rang 1 correspond au meilleur score. Les distances sont en pixels
+    à la résolution d'évaluation. Elles valent NaN s'il n'y a pas de laser
+    de référence ou si l'instance est vide. Les images sans prédiction
+    ne produisent aucune ligne : elles restent visibles dans per_image.csv.
+    """
+    target = np.asarray(target, dtype=bool)
+    if target.ndim != 2:
+        raise ValueError("La vérité terrain doit être un masque 2D.")
+
+    masks = prediction_masks(result, target.shape).numpy()
+    scores = torch.as_tensor(result["scores"]).detach().cpu().float().reshape(-1).numpy()
+
+    boxes = result.get("boxes")
+    if boxes is not None:
+        boxes = torch.as_tensor(boxes).detach().cpu().float().numpy().reshape(-1, 4)
+        if len(boxes) != len(masks):
+            raise ValueError("Une boîte est requise pour chaque masque prédit.")
+
+    gt_pixels = int(target.sum())
+    gt_x, gt_y = centroid(target)
+    gt_radius = float(np.sqrt(gt_pixels / np.pi)) if gt_pixels > 0 else float("nan")
+
+    order = np.argsort(-scores, kind="stable")
+    rows = []
+
+    for rank, index in enumerate(order, start=1):
+        mask = masks[index]
+        area = int(np.count_nonzero(mask))
+        x, y = centroid(mask)
+
+        if gt_pixels > 0 and area > 0:
+            distance = float(np.hypot(x - gt_x, y - gt_y))
+            normalized = distance / gt_radius
+        else:
+            distance = normalized = float("nan")
+
+        box = boxes[index] if boxes is not None else [float("nan")] * 4
+
+        rows.append({
+            "sample_id": sample_id,
+            "prompt": prompt,
+            "support_classes": supports,
+            "rank": rank,
+            "score": float(scores[index]),
+            "area_px": area,
+            "box_x1": float(box[0]), "box_y1": float(box[1]),
+            "box_x2": float(box[2]), "box_y2": float(box[3]),
+            "centroid_x": x, "centroid_y": y,
+            "gt_pixels": gt_pixels,
+            "gt_centroid_x": gt_x, "gt_centroid_y": gt_y,
+            "centroid_distance_px": distance,
+            "centroid_distance_norm": normalized,
+            "tp": int(np.count_nonzero(target & mask)),
+            "fp": int(np.count_nonzero(~target & mask)),
+            "fn": int(np.count_nonzero(target & ~mask)),
+            **binary_metrics(target, mask, PIXEL_METRICS),
+        })
+
+    return rows
+
+
+CENTROID_SUCCESS_PX = (5, 10)
+
+CENTROID_COLUMNS = [
+    "n_with_gt",
+    "centroid_distance_px_mean",
+    "centroid_distance_px_std",
+    "centroid_distance_px_median",
+    "centroid_distance_px_p90",
+    "centroid_distance_px_rmse",
+    "centroid_distance_norm_median",
+    *[f"centroid_success_{t}px" for t in CENTROID_SUCCESS_PX],
+    "centroid_n_valid",
+]
+
+
+def centroid_summary(subset):
+    """Résume la distance entre centroïdes d'un groupe d'images.
+
+    Les statistiques de distance ignorent les NaN : images sans laser de
+    référence ou sans prédiction. Les taux de réussite utilisent comme
+    dénominateur toutes les images avec laser de référence : une
+    non-détection compte donc comme un échec.
+    """
+    distance = subset["centroid_distance_px"]
+    normalized = subset["centroid_distance_norm"]
+    valid = distance.dropna()
+    has_gt = subset["gt_pixels"] > 0
+    n_with_gt = int(has_gt.sum())
+
+    row = {
+        "n_with_gt": n_with_gt,
+        "centroid_distance_px_mean": valid.mean(),
+        "centroid_distance_px_std": valid.std(ddof=1),
+        "centroid_distance_px_median": valid.median(),
+        "centroid_distance_px_p90": valid.quantile(0.9),
+        "centroid_distance_px_rmse": float(np.sqrt((valid ** 2).mean())),
+        "centroid_distance_norm_median": normalized.median(),
+        "centroid_n_valid": len(valid),
+    }
+
+    for threshold in CENTROID_SUCCESS_PX:
+        hits = int(((distance <= threshold) & has_gt).sum())
+        row[f"centroid_success_{threshold}px"] = (
+            hits / n_with_gt if n_with_gt else float("nan")
+        )
+
+    return row
+
+
 def summarize(frame, keys, metrics):
     """Résume les prédictions par prompt ou par prompt et classe support.
 
@@ -114,6 +250,10 @@ def summarize(frame, keys, metrics):
     columns = [*keys, "n_images", "n_no_prediction"]
     columns += [f"{name}_{stat}" for name in metrics for stat in ("mean", "std")]
     rows = []
+
+    with_centroid = "centroid_distance_px" in frame.columns
+    if with_centroid:
+        columns += CENTROID_COLUMNS
 
     # Une seule clé passée comme scalaire évite les différences de versions pandas.
     group_keys = keys[0] if len(keys) == 1 else keys
@@ -131,6 +271,8 @@ def summarize(frame, keys, metrics):
             row[f"{name}_std"] = subset[name].std(ddof=1)
 
         rows.append(row)
+        if with_centroid:
+            row.update(centroid_summary(subset))
 
     return pd.DataFrame(rows, columns=columns)
 

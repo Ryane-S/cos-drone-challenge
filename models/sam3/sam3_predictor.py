@@ -34,6 +34,10 @@ class Sam3LaserDetector:
             raise RuntimeError("CUDA indisponible.")
         self.confidence_threshold = config.confidence
 
+        self.max_predictions = getattr(config, "max_predictions", None)
+        if self.max_predictions is not None and self.max_predictions < 1:
+            raise ValueError("max_predictions doit être >= 1 ou None.")
+
         if token == "":
             raise RuntimeError("Token HF non renseigné")
 
@@ -80,11 +84,24 @@ class Sam3LaserDetector:
         boxes = post_processed_results["boxes"]    # Boîtes au format [x1, y1, x2, y2]
         scores = post_processed_results["scores"]  # Scores de confiance de chaque détection
 
+        # Nombre d'instances au-dessus du seuil, avant troncature.
+        n_above_threshold = len(scores)
+
+        # Tri par score décroissant : le rang 1 est la meilleure prédiction.
+        order = torch.argsort(scores, descending=True)
+        if self.max_predictions is not None:
+            order = order[:self.max_predictions]
+
+        masks = masks[order]
+        boxes = boxes[order]
+        scores = scores[order]
+
         return {
             "masks": masks.cpu(),
             "scores": scores.cpu(),
             "boxes": boxes.cpu(),
             "image": pil_image,
+            "n_above_threshold": n_above_threshold,
         }
 
 

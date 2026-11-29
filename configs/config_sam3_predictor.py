@@ -20,8 +20,9 @@ class SettingConfigSam3(setting_config_cityscapes):
         "green laser projection spot",
         "green dot",
     ]
-    confidence = 0.2
-    limit = None
+    confidence = 0.05
+    max_predictions = 5
+    limit = 10
 
     metrics = ['iou', 'dice', 'precision', 'recall', 'map']
 

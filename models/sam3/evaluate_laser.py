@@ -23,7 +23,7 @@ from math import ceil
 from matplotlib.figure import Figure
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 
-from models.sam3.laser_metrics import LaserMetrics
+from models.sam3.laser_metrics import LaserMetrics, instance_records, INSTANCE_COLUMNS
 
 
 def write_csv(frame, path):
@@ -171,6 +171,7 @@ def evaluate(config, detector, loader):
     metrics = LaserMetrics(config.metrics)
     image_rows = []
     prediction_rows = []
+    instance_rows = []
     index = 0
 
     for batch in loader:
@@ -195,11 +196,30 @@ def evaluate(config, detector, loader):
 
                 n_predictions = len(result["scores"])
 
+                records = instance_records(
+                    result,
+                    target,
+                    info["sample_id"],
+                    prompt,
+                    info["support_classes"],
+                )
+                instance_rows.extend(records)
+                top = records[0] if records else None  # rang 1 : meilleur score
+
                 prediction_rows.append({
                     "sample_id": info["sample_id"],
                     "prompt": prompt,
                     "support_classes": info["support_classes"],
                     "n_predictions": n_predictions,
+                    "n_above_threshold": result.get("n_above_threshold", n_predictions),
+                    "gt_pixels": info["gt_pixels"],
+                    "top_score": top["score"] if top else float("nan"),
+                    "centroid_distance_px": (
+                        top["centroid_distance_px"] if top else float("nan")
+                    ),
+                    "centroid_distance_norm": (
+                        top["centroid_distance_norm"] if top else float("nan")
+                    ),
                     **values,
                 })
 
@@ -228,8 +248,9 @@ def evaluate(config, detector, loader):
 
             # Checkpoint après chaque image complète.
             # Ne permet pas la reprise des états internes de la mAP.
-            write_csv(pd.DataFrame(image_rows), output / "images.csv")
+            write_csv(pd.DataFrame(image_rows), output / "images_metadata.csv")
             write_csv(pd.DataFrame(prediction_rows), output / "per_image.csv")
+            write_csv(pd.DataFrame(instance_rows, columns=INSTANCE_COLUMNS), output / "per_instance.csv")
 
     predictions = pd.DataFrame(prediction_rows)
     tables = metrics.tables(predictions)
